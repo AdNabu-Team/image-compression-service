@@ -121,12 +121,11 @@ def test_heic_deep_color_encode_succeeds_or_raises_clearly():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.skipif("avif" not in supported_formats(), reason="pillow_heif AVIF not available")
+@pytest.mark.skipif("avif" not in supported_formats(), reason="pillow_avif not available")
 def test_avif_deep_color_encode_succeeds_or_raises_clearly():
-    """pillow_heif 0.22+ typed-buffer AVIF encode should succeed.
+    """Deep-color AVIF encodes, or raises a descriptive `FormatNotSupportedError`.
 
-    If the installed version does not support it, `FormatNotSupportedError`
-    must be raised with a descriptive message.
+    pillow_heif 1.0 dropped AVIF, so on current requirements this takes the raise path.
     """
     arr = _make_10bit_rgb(32, 32, seed=6)
     try:
@@ -265,7 +264,7 @@ def test_encode_dispatch_routes_ndarray_to_heic_deep():
         pass  # documented limitation path — acceptable
 
 
-@pytest.mark.skipif("avif" not in supported_formats(), reason="pillow_heif AVIF not available")
+@pytest.mark.skipif("avif" not in supported_formats(), reason="pillow_avif not available")
 def test_encode_dispatch_routes_ndarray_to_avif_deep():
     """encode(ndarray, 'avif') must use the deep-color path, not raise."""
     arr = _make_10bit_rgb(32, 32, seed=12)

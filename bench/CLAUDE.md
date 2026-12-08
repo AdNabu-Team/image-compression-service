@@ -54,7 +54,9 @@ A new `expected_byte_sha256` field (`dict[str, str] | None`) was added to `Manif
 
 **JXL** — natively supported via `jxlpy.JXLPyEncoder` typed buffers. Accepts uint16 pixel data directly and encodes with the correct bit depth in the output container. The decoder (`jxlpy.JXLPyDecoder`) round-trips `bits_per_sample` in the info dict.
 
-**HEIC/AVIF** — supported via `pillow_heif.from_bytes()` typed-buffer API (modes like `RGB;10`). Requires pillow_heif ≥ 0.22. Both succeed on pillow_heif 0.22.0 (tested). Raises `FormatNotSupportedError` with a descriptive message if the typed-buffer path fails.
+**HEIC** — supported via `pillow_heif.from_bytes()` typed-buffer API (modes like `RGB;10`). Requires pillow_heif ≥ 0.22. Raises `FormatNotSupportedError` with a descriptive message if the typed-buffer path fails.
+
+**AVIF** — pillow_heif 1.0 dropped AVIF, so 8-bit AVIF is encoded with `pillow_avif` (the plugin the service uses) and deep-color AVIF entries are skipped with `FormatNotSupportedError`: neither `pillow_avif` nor Pillow's native AVIF plugin accepts 10/12-bit input.
 
 **All other formats** (PNG, JPEG, WebP, GIF, BMP, TIFF, APNG) — ndarray content raises `FormatNotSupportedError` because 8-bit codecs cannot represent 10/12-bit pixel values without quantizing. This is intentional and correct.
 

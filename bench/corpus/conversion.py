@@ -19,7 +19,7 @@ Format coverage in v1:
 | BMP    |   ✓    |     —    |     —      |                                      |
 | TIFF   |   ✓    |     —    |     —      |                                      |
 | HEIC   |   ✓    |     —    |     ✓      | typed-buffer via pillow_heif 0.22+   |
-| AVIF   |   ✓    |     —    |     ✓      | typed-buffer via pillow_heif 0.22+   |
+| AVIF   |   ✓    |     —    |     —      | 8-bit only, via pillow_avif          |
 | JXL    |   ✓*   |     —    |     ✓      | native 10/12-bit via jxlpy encoder   |
 | SVG    |   ✓†   |     —    |     —      | vector pass-through (bytes in)       |
 | SVGZ   |   ✓†   |     —    |     —      | gzip of SVG, mtime=0                 |
@@ -35,9 +35,11 @@ Deep-color encoding (10/12-bit):
   - JXL: natively supported via `jxlpy.JXLPyEncoder` typed buffers.  Pass a
     uint16 ndarray; bit depth is auto-detected from the array's max value
     (max < 1024 → 10-bit, max < 4096 → 12-bit, else 16-bit).
-  - HEIC/AVIF: supported via `pillow_heif.from_bytes()` typed-buffer API
+  - HEIC: supported via `pillow_heif.from_bytes()` typed-buffer API
     (pillow_heif ≥ 0.22).  Raises `FormatNotSupportedError` if the installed
     version does not support the typed-buffer path.
+  - AVIF: pillow_heif 1.0 dropped AVIF, so the typed-buffer path raises
+    `FormatNotSupportedError` and deep-color AVIF entries are skipped.
   - All other formats: ndarray content raises `FormatNotSupportedError` because
     8-bit codecs cannot represent 10/12-bit pixel values without quantizing.
 
@@ -73,7 +75,7 @@ _JXL_AVAILABLE = False
 
 
 def _register_optional_plugins() -> None:
-    """Register pillow_heif (HEIC + AVIF) and pillow_jxl if installed.
+    """Register pillow_heif (HEIC), pillow_avif (AVIF) and pillow_jxl if installed.
 
     Idempotent — safe to call multiple times. Failures are logged but
     do not raise; affected formats just stay unavailable.
@@ -85,13 +87,16 @@ def _register_optional_plugins() -> None:
 
         pillow_heif.register_heif_opener()
         _HEIC_AVAILABLE = True
-        if hasattr(pillow_heif, "register_avif_opener"):
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", DeprecationWarning)
-                pillow_heif.register_avif_opener()
-            _AVIF_AVAILABLE = True
     except ImportError:
-        logger.debug("pillow_heif unavailable; HEIC/AVIF skipped")
+        logger.debug("pillow_heif unavailable; HEIC skipped")
+
+    # pillow_heif 1.0 dropped AVIF; encode it with the plugin the service uses.
+    try:
+        import pillow_avif  # noqa: F401 — registers the AVIF plugin on import
+
+        _AVIF_AVAILABLE = True
+    except ImportError:
+        logger.debug("pillow_avif unavailable; AVIF skipped")
 
     try:
         import pillow_jxl  # noqa: F401
@@ -329,7 +334,7 @@ def _encode_heic(content: Synthesized, *, quality: int = 85) -> bytes:
 
 def _encode_avif(content: Synthesized, *, quality: int = 65) -> bytes:
     if not _AVIF_AVAILABLE:
-        raise FormatNotSupportedError("pillow_heif AVIF support not installed")
+        raise FormatNotSupportedError("pillow_avif not installed")
     if isinstance(content, np.ndarray):
         bit_depth = _detect_bit_depth(content)
         return _encode_avif_deep(content, quality=quality, bit_depth=bit_depth)
