@@ -178,7 +178,7 @@ def test_encode_heic_when_plugin_present():
 
 @pytest.mark.skipif(
     "avif" not in supported_formats(),
-    reason="pillow_heif AVIF support not available",
+    reason="pillow_avif not available",
 )
 def test_encode_avif_when_plugin_present():
     img = synthesize(_photo_entry())
