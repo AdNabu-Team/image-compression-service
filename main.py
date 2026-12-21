@@ -59,7 +59,7 @@ async def lifespan(app: FastAPI):
     from utils.url_fetch import close_client
 
     if _redis:
-        await _redis.close()
+        await _redis.aclose()
 
     await close_client()
 
