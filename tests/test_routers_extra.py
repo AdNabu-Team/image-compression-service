@@ -343,7 +343,7 @@ async def test_lifespan_shutdown_closes_redis():
                 with patch("security.rate_limiter._redis", mock_redis):
                     async with lifespan(app):
                         pass
-                    mock_redis.close.assert_awaited_once()
+                    mock_redis.aclose.assert_awaited_once()
 
 
 # --- middleware.py — _get_client_ip ---
