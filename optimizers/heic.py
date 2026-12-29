@@ -40,12 +40,8 @@ class HeicOptimizer(PillowReencodeOptimizer):
 
     def _strip_metadata_from_img(self, img: Image.Image, original_data: bytes) -> bytes:
         """HEIC strip uses quality=-1 (lossless) via pillow-heif."""
-        icc_profile = img.info.get("icc_profile")
-
         output = io.BytesIO()
-        save_kwargs = {"format": "HEIF", "quality": -1}
-        if icc_profile:
-            save_kwargs["icc_profile"] = icc_profile
+        save_kwargs = {"format": "HEIF", "quality": -1, **self._display_save_kwargs(img)}
 
         img.save(output, **save_kwargs)
         result = output.getvalue()

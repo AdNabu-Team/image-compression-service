@@ -172,7 +172,7 @@ curl -X POST http://localhost:8080/optimize \
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `quality` | int | 80 | Compression aggressiveness (1-100). Lower = smaller files, more lossy |
-| `strip_metadata` | bool | `true` | Remove EXIF, ICC profiles, and other metadata |
+| `strip_metadata` | bool | `true` | Remove EXIF, XMP and other metadata, keeping the orientation and ICC profile that affect how the image looks |
 | `progressive_jpeg` | bool | `false` | Enable progressive JPEG encoding |
 | `png_lossy` | bool | `true` | Allow lossy PNG quantization (pngquant) |
 | `max_reduction` | float \| null | `null` | Cap maximum size reduction percentage (0-100) |

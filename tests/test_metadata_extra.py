@@ -188,15 +188,15 @@ def test_png_strip_incomplete_chunk():
 # --- TIFF metadata ---
 
 
-def test_tiff_strip_preserves_orientation():
-    """TIFF strip preserves orientation."""
+def test_tiff_strip_applies_orientation_once():
+    """TIFF strip turns the pixels upright and leaves no tag to turn them again."""
     data = _make_tiff_with_exif()
     result = _strip_pillow_metadata(
         data, ImageFormat.TIFF, preserve_orientation=True, preserve_icc=True
     )
     img = Image.open(io.BytesIO(result))
-    exif = img.getexif()
-    assert exif.get(0x0112) == 3
+    assert img.getexif().get(0x0112) is None
+    assert img.tobytes() == Image.open(io.BytesIO(data)).tobytes()
 
 
 def test_tiff_strip_no_orientation():

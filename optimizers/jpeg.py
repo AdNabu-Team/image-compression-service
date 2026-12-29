@@ -8,6 +8,12 @@ from optimizers.base import BaseOptimizer
 from optimizers.utils import binary_search_quality
 from schemas import OptimizationConfig, OptimizeResult
 from utils.format_detect import ImageFormat
+from utils.metadata import (
+    DisplayMetadata,
+    convert_to_srgb,
+    insert_jpeg_metadata,
+    read_display_metadata,
+)
 from utils.subprocess_runner import run_tool
 
 
@@ -51,7 +57,7 @@ class JpegOptimizer(BaseOptimizer):
                 icc_profile,
                 exif_bytes,
             ),
-            self._run_jpegtran(data, config.progressive_jpeg),
+            self._run_jpegtran(data, config.progressive_jpeg, config.strip_metadata),
             return_exceptions=True,
         )
         pillow_out, jpegtran_out = results
@@ -83,19 +89,15 @@ class JpegOptimizer(BaseOptimizer):
     def _decode_image(
         self, data: bytes, strip_metadata: bool
     ) -> tuple[Image.Image, bytes | None, bytes | None]:
-        """Decode JPEG and extract metadata for preservation."""
+        """Decode JPEG and extract the metadata its output must carry."""
         img = Image.open(io.BytesIO(data))
-
-        # Extract metadata before conversion
-        icc_profile = None
-        exif_bytes = None
+        exif_bytes, icc_profile = read_display_metadata(img)
         if not strip_metadata:
-            icc_profile = img.info.get("icc_profile")
             exif_bytes = img.info.get("exif")
 
-        # Convert mode if needed
         if img.mode not in ("RGB", "L"):
-            img = img.convert("RGB")
+            img = convert_to_srgb(img)
+            icc_profile = None
 
         return img, icc_profile, exif_bytes
 
@@ -142,31 +144,40 @@ class JpegOptimizer(BaseOptimizer):
             encode_fn, original_size, config.max_reduction, lo=config.quality, hi=100
         )
 
-    async def _run_jpegtran(self, data: bytes, progressive: bool) -> bytes:
+    async def _run_jpegtran(self, data: bytes, progressive: bool, strip_metadata: bool) -> bytes:
         """Run jpegtran for lossless Huffman table optimization.
 
         Returns original data if jpegtran is not installed, so the Pillow
         path always wins the "pick smallest" comparison.
         """
-        cmd = ["jpegtran", "-optimize", "-copy", "none"]
+        cmd = ["jpegtran", "-optimize", "-copy", "none" if strip_metadata else "all"]
         if progressive:
             cmd.append("-progressive")
         try:
             stdout, stderr, rc = await run_tool(cmd, data)
-            return stdout
         except (FileNotFoundError, OSError):
             return data
+        if not strip_metadata:
+            return stdout
+        return await asyncio.to_thread(self._restore_display_metadata, stdout, data)
+
+    @staticmethod
+    def _restore_display_metadata(stripped: bytes, original: bytes) -> bytes:
+        img = Image.open(io.BytesIO(original))
+        return insert_jpeg_metadata(stripped, read_display_metadata(img))
 
     # --- Legacy cjpeg fallback (JPEG_ENCODER=cjpeg) ---
 
     async def _optimize_cjpeg(self, data: bytes, config: OptimizationConfig) -> OptimizeResult:
         """MozJPEG subprocess pipeline (legacy fallback)."""
-        bmp_data = await asyncio.to_thread(self._decode_to_bmp, data, config.strip_metadata)
+        bmp_data, metadata = await asyncio.to_thread(
+            self._decode_to_bmp, data, config.strip_metadata
+        )
 
         # return_exceptions=True prevents an unhandled sibling cancellation on failure.
         cjpeg_results = await asyncio.gather(
-            self._run_cjpeg(bmp_data, config.quality, config.progressive_jpeg),
-            self._run_jpegtran(data, config.progressive_jpeg),
+            self._run_cjpeg(bmp_data, config.quality, config.progressive_jpeg, metadata),
+            self._run_jpegtran(data, config.progressive_jpeg, config.strip_metadata),
             return_exceptions=True,
         )
         mozjpeg_out, jpegtran_out = cjpeg_results
@@ -179,7 +190,7 @@ class JpegOptimizer(BaseOptimizer):
         if config.max_reduction is not None:
             moz_red = (1 - len(mozjpeg_out) / len(data)) * 100
             if moz_red > config.max_reduction:
-                mozjpeg_out = await self._cap_mozjpeg(bmp_data, data, config)
+                mozjpeg_out = await self._cap_mozjpeg(bmp_data, data, config, metadata)
 
         candidates = [(mozjpeg_out, "mozjpeg"), (jpegtran_out, "jpegtran")]
         best_data, best_method = min(candidates, key=lambda x: len(x[0]))
@@ -191,12 +202,13 @@ class JpegOptimizer(BaseOptimizer):
         bmp_data: bytes,
         original: bytes,
         config: OptimizationConfig,
+        metadata: DisplayMetadata,
     ) -> bytes:
         """Binary search cjpeg quality to cap lossy reduction at max_reduction."""
         target = config.max_reduction
         orig_size = len(original)
 
-        out_100 = await self._run_cjpeg(bmp_data, 100, config.progressive_jpeg)
+        out_100 = await self._run_cjpeg(bmp_data, 100, config.progressive_jpeg, metadata)
         red_100 = (1 - len(out_100) / orig_size) * 100
         if red_100 > target:
             return original
@@ -208,7 +220,7 @@ class JpegOptimizer(BaseOptimizer):
             if hi - lo <= 1:
                 break
             mid = (lo + hi) // 2
-            out_mid = await self._run_cjpeg(bmp_data, mid, config.progressive_jpeg)
+            out_mid = await self._run_cjpeg(bmp_data, mid, config.progressive_jpeg, metadata)
             red_mid = (1 - len(out_mid) / orig_size) * 100
             if red_mid > target:
                 lo = mid
@@ -218,22 +230,19 @@ class JpegOptimizer(BaseOptimizer):
 
         return best_out
 
-    def _decode_to_bmp(self, data: bytes, strip_metadata: bool) -> bytes:
-        """Decode JPEG to BMP format for cjpeg input."""
-        img = Image.open(io.BytesIO(data))
-        if img.mode == "RGBA":
-            img = img.convert("RGB")
-        elif img.mode not in ("RGB", "L"):
-            img = img.convert("RGB")
-
+    def _decode_to_bmp(self, data: bytes, strip_metadata: bool) -> tuple[bytes, DisplayMetadata]:
+        """Decode JPEG to BMP for cjpeg input, with the metadata BMP can't hold."""
+        img, icc_profile, exif_bytes = self._decode_image(data, strip_metadata)
         output = io.BytesIO()
         img.save(output, format="BMP")
-        return output.getvalue()
+        return output.getvalue(), DisplayMetadata(exif=exif_bytes, icc_profile=icc_profile)
 
-    async def _run_cjpeg(self, bmp_data: bytes, quality: int, progressive: bool) -> bytes:
+    async def _run_cjpeg(
+        self, bmp_data: bytes, quality: int, progressive: bool, metadata: DisplayMetadata
+    ) -> bytes:
         """Run MozJPEG cjpeg on BMP input."""
         cmd = ["cjpeg", "-quality", str(quality)]
         if progressive:
             cmd.append("-progressive")
         stdout, stderr, rc = await run_tool(cmd, bmp_data)
-        return stdout
+        return insert_jpeg_metadata(stdout, metadata)

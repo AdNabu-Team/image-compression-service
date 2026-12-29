@@ -14,7 +14,7 @@ Shared utilities used across the codebase.
 
 - **`concurrency.py`**: `CompressionGate` singleton — semaphore (CPU count) + queue depth cap (2x semaphore). Returns 503 immediately when full to prevent OOM from queued 32MB payloads. Only `/optimize` acquires a slot; `/estimate` does not.
 
-- **`metadata.py`**: `strip_metadata_selective()` preserves EXIF orientation and ICC profiles while stripping GPS, camera info, XMP, thumbnails, and comments. Format-specific implementations for JPEG (Pillow re-save), PNG (chunk filtering), TIFF (Pillow).
+- **`metadata.py`**: `strip_metadata_selective()` preserves EXIF orientation and ICC profiles while stripping GPS, camera info, XMP, thumbnails, and comments. Format-specific implementations for JPEG (Pillow re-save), PNG (chunk filtering), TIFF (Pillow). `read_display_metadata()` returns the only metadata an encoder must carry over (orientation and ICC profile); `insert_jpeg_metadata()` and `insert_png_metadata()` add it to the output of tools that drop it. `looks_like_original()` compares the output's displayed size, orientation, animation and profile with the input's; `optimizers/router.py` returns the original when they differ.
 
 - **`url_fetch.py`**: `fetch_image()` fetches images from user-supplied URLs. Follows redirects manually with SSRF validation at each hop. Streams response and checks Content-Length for early size rejection.
 

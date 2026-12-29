@@ -35,10 +35,11 @@ class TiffOptimizer(BaseOptimizer):
     format = ImageFormat.TIFF
 
     async def optimize(self, data: bytes, config: OptimizationConfig) -> OptimizeResult:
+        source = data
         if config.strip_metadata:
-            data = strip_metadata_selective(data, ImageFormat.TIFF)
+            source = strip_metadata_selective(data, ImageFormat.TIFF)
 
-        img, exif_bytes, icc_profile = await asyncio.to_thread(self._decode, data)
+        img, exif_bytes, icc_profile = await asyncio.to_thread(self._decode, source)
 
         methods = ["tiff_adobe_deflate", "tiff_lzw"]
         if config.quality < 70 and img.mode in ("RGB", "L"):

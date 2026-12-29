@@ -1,3 +1,5 @@
+import asyncio
+
 from config import settings
 from optimizers.avif import AvifOptimizer
 from optimizers.bmp import BmpOptimizer
@@ -10,6 +12,7 @@ from optimizers.tiff import TiffOptimizer
 from optimizers.webp import WebpOptimizer
 from schemas import OptimizationConfig, OptimizeResult
 from utils.format_detect import ImageFormat, detect_format
+from utils.metadata import looks_like_original
 
 # Optimizer registry — initialized once at import time
 OPTIMIZERS = {
@@ -58,4 +61,17 @@ async def optimize_image(
         from exceptions import UnsupportedFormatError
 
         raise UnsupportedFormatError(f"Format {fmt.value} is not enabled")
-    return await optimizer.optimize(data, config)
+    result = await optimizer.optimize(data, config)
+    if result.method == "none":
+        return result
+    if await asyncio.to_thread(looks_like_original, data, result.optimized_bytes, fmt):
+        return result
+    return result.model_copy(
+        update={
+            "optimized_size": result.original_size,
+            "reduction_percent": 0.0,
+            "method": "none",
+            "optimized_bytes": data,
+            "message": "Optimized image would display differently, returning original",
+        }
+    )

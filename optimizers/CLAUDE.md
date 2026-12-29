@@ -59,6 +59,7 @@ Note: JPEG encoding uses Pillow with jpegli (libjpeg.so.62 from libjxl) in Docke
 ## Conventions
 
 - `config.strip_metadata` should be handled early (before optimization) using `utils/metadata.py`
+- Re-encoding drops the orientation and ICC profile unless they are passed on: use `read_display_metadata()` from `utils/metadata.py`, and add the format to `tests/test_display_metadata.py`
 - `config.max_reduction` caps lossy methods — lossless methods are never capped
 - Method names reported in results should be descriptive (e.g., `"pngquant + oxipng"`, `"bmp-rle8"`, `"jpegli"`)
 - Wrap CPU-bound Pillow ops in `asyncio.to_thread()` to avoid blocking the event loop
