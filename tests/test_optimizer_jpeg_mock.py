@@ -471,9 +471,9 @@ def test_jpeg_decode_to_bmp_rgba():
 
     with patch("optimizers.jpeg.Image.open") as mock_open:
         mock_open.return_value = Image.new("RGBA", (32, 32), (100, 150, 200, 255))
-        result = opt._decode_to_bmp(data, True)
-        assert isinstance(result, bytes)
-        assert result[:2] == b"BM"
+        bmp_data, _ = opt._decode_to_bmp(data, True)
+        assert isinstance(bmp_data, bytes)
+        assert bmp_data[:2] == b"BM"
 
 
 def test_jpeg_decode_to_bmp_unusual_mode():
@@ -485,6 +485,6 @@ def test_jpeg_decode_to_bmp_unusual_mode():
 
     with patch("optimizers.jpeg.Image.open") as mock_open:
         mock_open.return_value = Image.new("CMYK", (32, 32), (0, 0, 0, 0))
-        result = opt._decode_to_bmp(data, True)
-        assert isinstance(result, bytes)
-        assert result[:2] == b"BM"
+        bmp_data, _ = opt._decode_to_bmp(data, True)
+        assert isinstance(bmp_data, bytes)
+        assert bmp_data[:2] == b"BM"

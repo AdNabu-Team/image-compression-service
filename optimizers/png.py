@@ -5,7 +5,13 @@ import oxipng
 from optimizers.base import BaseOptimizer
 from schemas import OptimizationConfig, OptimizeResult
 from utils.format_detect import ImageFormat, is_apng
-from utils.metadata import strip_metadata_selective
+from utils.metadata import (
+    has_grayscale_profile,
+    insert_png_metadata,
+    read_png_display_metadata,
+    remove_png_display_metadata,
+    strip_metadata_selective,
+)
 from utils.subprocess_runner import run_tool
 
 # Above this pixel count, oxipng level 4's 24 filter trials scale ~linearly with image
@@ -117,8 +123,12 @@ class PngOptimizer(BaseOptimizer):
         else:
             oxipng_level = 2
 
+        metadata = await asyncio.to_thread(read_png_display_metadata, data_clean)
+        # pngquant always outputs a color palette, which a grayscale profile can't describe
+        lossless_only = not config.png_lossy or has_grayscale_profile(metadata.icc_profile)
+
         # APNG or lossless-only: skip pngquant
-        if animated or not config.png_lossy:
+        if animated or lossless_only:
             if animated:
                 # Total animation cost scales with W * H * num_frames. Reuse the same
                 # pixel-budget gate as static PNG: under 4 MP total work units, level 4's
@@ -143,11 +153,14 @@ class PngOptimizer(BaseOptimizer):
             speed = 4  # default balanced
 
         # Lossy path: run pngquant first, then oxipng on the result
+        # Some pngquant builds apply the profile to the pixels and others drop it, so none sees it
+        quantizer_input = await asyncio.to_thread(remove_png_display_metadata, data_clean, metadata)
         pngquant_result, success = await self._run_pngquant(
-            data_clean, config.quality, max_colors, speed
+            quantizer_input, config.quality, max_colors, speed
         )
 
         if success and pngquant_result:
+            pngquant_result = insert_png_metadata(pngquant_result, metadata)
             # If pngquant cut size by >=50%, oxipng's marginal gain is small relative to
             # its cost — cap to level 2 so we don't burn 24 filter trials chasing a few
             # KB on top of an already-tight palette.

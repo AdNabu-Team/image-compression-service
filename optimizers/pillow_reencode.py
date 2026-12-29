@@ -18,6 +18,7 @@ from PIL import Image
 from optimizers.base import BaseOptimizer
 from optimizers.utils import clamp_quality
 from schemas import OptimizationConfig, OptimizeResult
+from utils.metadata import read_display_metadata
 
 logger = logging.getLogger("pare.optimizers")
 
@@ -98,7 +99,7 @@ class PillowReencodeOptimizer(BaseOptimizer):
         if not skip_reencode:
             try:
                 reencode_result = await asyncio.to_thread(
-                    self._reencode_from_img, img, config.quality
+                    self._reencode_from_img, img, config.quality, config.strip_metadata
                 )
                 results.append(reencode_result)
             except Exception as e:
@@ -129,13 +130,13 @@ class PillowReencodeOptimizer(BaseOptimizer):
         return self._build_result(data, best_data, best_method)
 
     def _strip_metadata_from_img(self, img: Image.Image, original_data: bytes) -> bytes:
-        """Strip metadata from a pre-decoded Image, preserving ICC profile."""
-        icc_profile = img.info.get("icc_profile")
-
+        """Strip metadata from a pre-decoded Image, preserving how it displays."""
         output = io.BytesIO()
-        save_kwargs = {"format": self.pillow_format, "lossless": True}
-        if icc_profile:
-            save_kwargs["icc_profile"] = icc_profile
+        save_kwargs = {
+            "format": self.pillow_format,
+            "lossless": True,
+            **self._display_save_kwargs(img),
+        }
 
         img.save(output, **save_kwargs)
         result = output.getvalue()
@@ -151,10 +152,22 @@ class PillowReencodeOptimizer(BaseOptimizer):
         img = self._open_image(data)
         return self._strip_metadata_from_img(img, data)
 
-    def _reencode_from_img(self, img: Image.Image, quality: int) -> bytes:
-        """Re-encode a pre-decoded Image at target quality."""
-        icc_profile = img.info.get("icc_profile")
+    @staticmethod
+    def _display_save_kwargs(img: Image.Image) -> dict[str, bytes | None]:
+        """Save kwargs that drop all metadata except what changes how the image looks.
 
+        EXIF and XMP are passed even when empty: these encoders copy img.info when they are absent.
+        """
+        metadata = read_display_metadata(img)
+        kwargs = {"exif": metadata.exif, "xmp": None}
+        if metadata.icc_profile:
+            kwargs["icc_profile"] = metadata.icc_profile
+        return kwargs
+
+    def _reencode_from_img(
+        self, img: Image.Image, quality: int, strip_metadata: bool = True
+    ) -> bytes:
+        """Re-encode a pre-decoded Image at target quality."""
         mapped_quality = clamp_quality(
             quality, offset=self.quality_offset, lo=self.quality_min, hi=self.quality_max
         )
@@ -165,7 +178,9 @@ class PillowReencodeOptimizer(BaseOptimizer):
             "quality": mapped_quality,
             **(self.extra_save_kwargs or {}),
         }
-        if icc_profile:
+        if strip_metadata:
+            save_kwargs.update(self._display_save_kwargs(img))
+        elif icc_profile := img.info.get("icc_profile"):
             save_kwargs["icc_profile"] = icc_profile
 
         img.save(output, **save_kwargs)

@@ -36,6 +36,7 @@ from optimizers.router import optimize_image
 from optimizers.utils import clamp_quality
 from schemas import EstimateResponse, OptimizationConfig
 from utils.format_detect import ImageFormat, detect_format
+from utils.metadata import has_grayscale_profile
 
 logger = logging.getLogger("pare.estimation")
 
@@ -1041,7 +1042,7 @@ async def _bpp_to_estimate(
     # PNG lossless on photo content (high BPP): the sample resize smooths pixel
     # data, making oxipng achieve much better compression than on the full image.
     # In practice, lossless PNG barely compresses photos (< 5%).
-    png_lossless = not (config.png_lossy and config.quality < 70)
+    png_lossless = method == "oxipng"
     if (
         fmt in (ImageFormat.PNG, ImageFormat.APNG)
         and png_lossless
@@ -1220,7 +1221,8 @@ def _png_sample_bpp(
     sample = img.resize((sample_width, sample_height), Image.LANCZOS)
 
     # Lossy path: quantize to palette using actual pngquant (matching the optimizer)
-    if config.png_lossy and config.quality < 70:
+    has_gray_profile = has_grayscale_profile(img.info.get("icc_profile"))
+    if config.png_lossy and config.quality < 70 and not has_gray_profile:
         max_colors = 64 if config.quality < 50 else 256
         speed = 3 if config.quality < 50 else 4
 

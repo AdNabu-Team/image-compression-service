@@ -171,12 +171,8 @@ class AvifOptimizer(PillowReencodeOptimizer):
 
     def _strip_metadata_from_img(self, img: Image.Image, original_data: bytes) -> bytes:
         """AVIF strip uses quality=100 instead of lossless=True."""
-        icc_profile = img.info.get("icc_profile")
-
         output = io.BytesIO()
-        save_kwargs = {"format": "AVIF", "quality": 100}
-        if icc_profile:
-            save_kwargs["icc_profile"] = icc_profile
+        save_kwargs = {"format": "AVIF", "quality": 100, **self._display_save_kwargs(img)}
 
         img.save(output, **save_kwargs)
         result = output.getvalue()

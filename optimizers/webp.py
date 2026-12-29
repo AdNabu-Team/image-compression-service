@@ -1,12 +1,22 @@
 import asyncio
 import io
 
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from optimizers.base import BaseOptimizer
 from optimizers.utils import binary_search_quality
 from schemas import OptimizationConfig, OptimizeResult
 from utils.format_detect import ImageFormat
+from utils.metadata import bare_exif, read_display_metadata
+
+
+def _frame_durations(img: Image.Image) -> list[int]:
+    """Milliseconds each frame is shown for. Pillow only knows a frame's once it is loaded."""
+    durations = []
+    for frame in ImageSequence.Iterator(img):
+        frame.load()
+        durations.append(frame.info.get("duration", 0))
+    return durations
 
 
 class WebpOptimizer(BaseOptimizer):
@@ -95,20 +105,23 @@ class WebpOptimizer(BaseOptimizer):
             is_animated: Whether the image has multiple frames.
             method: libwebp encode method (3 = faster, 4 = more compressed).
         """
-        if is_animated:
-            img.seek(0)  # Reset frame pointer before re-encode
-
         output = io.BytesIO()
 
+        metadata = read_display_metadata(img)
         save_kwargs = {
             "format": "WEBP",
             "quality": quality,
             "method": method,
+            "exif": bare_exif(metadata.exif or b""),
+            "icc_profile": metadata.icc_profile,
         }
 
         if is_animated:
             save_kwargs["save_all"] = True
             save_kwargs["minimize_size"] = True
+            save_kwargs["duration"] = _frame_durations(img)
+            save_kwargs["loop"] = img.info.get("loop", 0)
+            img.seek(0)  # Reset frame pointer before re-encode
 
         img.save(output, **save_kwargs)
         return output.getvalue()
